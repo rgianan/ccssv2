@@ -402,8 +402,11 @@ export const getAdminAuditLog = (filters = {}) =>
   adminCall("adminGetAuditLog", { filters });
 
 export async function uploadCoaTemplate(file) {
-  if (!file || file.size > 10 * 1024 * 1024)
-    throw new Error("Certificate templates must be 10 MB or smaller.");
+  // 3 MB, not the 10 MB this used to say: the file travels as base64 in the
+  // request, and Vercel refuses a request over 4.5 MB before the function
+  // runs. A larger template failed with the platform's error, not this one.
+  if (!file || file.size > 3 * 1024 * 1024)
+    throw new Error("Certificate templates must be 3 MB or smaller.");
   const base64 = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",")[1]);

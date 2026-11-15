@@ -422,8 +422,10 @@ export async function adminUploadCoaTemplate(ctx, file, token) {
     throw new UserError(
       "The certificate template must be a Word (.doc or .docx) file.",
     );
-  if (file.base64.length > 14000000)
-    throw new UserError("Templates must be 10 MB or smaller.");
+  // As base64; the browser checks the same limit, which is what fits in a
+  // request to Vercel.
+  if (file.base64.length > 4200000)
+    throw new UserError("Templates must be 3 MB or smaller.");
   return upload(ctx, "template", file);
 }
 

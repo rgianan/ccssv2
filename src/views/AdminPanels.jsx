@@ -1581,7 +1581,7 @@ export function SettingsPanel({ onError, canSign = false }) {
               <span>
                 {uploading === "template"
                   ? "Uploading…"
-                  : "Word .docx or .doc, up to 10 MB"}
+                  : "Word .docx or .doc, up to 3 MB"}
               </span>
             </div>
             <input
@@ -1891,13 +1891,25 @@ export function AuditPanel({ onError }) {
     [loading, setLoading] = useState(true),
     [failed, setFailed] = useState(false);
   const listTop = useRef(null);
-  const load = async (nextFilters = filters) => {
+  // The filters the entries on screen were asked for. The search box holds
+  // text nobody has searched for yet; turning a page or pressing Refresh must
+  // not apply it part-way down a list it was never the search for.
+  const shown = useRef(filters);
+  // Two filters changed in quick succession are two requests, and the slower
+  // answer must not replace the newer one.
+  const latest = useRef(0);
+  const load = async (nextFilters = shown.current) => {
+    const request = ++latest.current;
+    shown.current = nextFilters;
     setLoading(true);
     try {
-      setData(await getAdminAuditLog(nextFilters));
+      const result = await getAdminAuditLog(nextFilters);
+      if (request !== latest.current) return;
+      setData(result);
       if (failed) onError(null);
       setFailed(false);
     } catch (loadError) {
+      if (request !== latest.current) return;
       // Not the previous filter's entries under this one, and not an empty
       // log: with nothing loaded the heading read "0 matching records · chain
       // integrity warning", a verdict on a chain nobody had checked.
@@ -1905,7 +1917,7 @@ export function AuditPanel({ onError }) {
       setFailed(true);
       onError(loadError);
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
   };
   useEffect(() => {
@@ -1923,9 +1935,9 @@ export function AuditPanel({ onError }) {
     if (key !== "query") load(next);
   };
   const turnPage = (page) => {
-    const next = { ...filters, offset: (page - 1) * AUDIT_PAGE_SIZE };
-    setFilters(next);
-    load(next);
+    const offset = (page - 1) * AUDIT_PAGE_SIZE;
+    setFilters({ ...filters, offset });
+    load({ ...shown.current, offset });
   };
   if (failed && !loading)
     return <LoadFailed what="The audit log" onRetry={() => load()} />;

@@ -730,7 +730,7 @@ export function AdminDashboard() {
  */
 const STAT_HELP = {
   responses:
-    "Submissions whose transaction date falls inside this reporting period.",
+    "Submissions whose transaction date falls inside this reporting period, for every program. The CSM Summary Report counts only programs listed in the Citizen’s Charter.",
   overall:
     "The mean of every rated SQD answer in the period, weighted by respondent. N/A answers are left out rather than counted as zero.",
   certificates:

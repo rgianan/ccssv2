@@ -173,7 +173,10 @@ export async function verifyImport({
           throw new Error(
             `${action} failed on the new backend: ${reply.error}`,
           );
-        return reply.data;
+        // The Citizen's Charter flag came after the sheets, so they lack it.
+        return Array.isArray(reply.data)
+          ? reply.data.map(({ in_charter, ...row }) => row)
+          : reply.data;
       };
       const gasAsk = (expression, args) => gas.call(expression, { __a: args });
 

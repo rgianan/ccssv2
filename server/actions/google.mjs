@@ -247,9 +247,14 @@ export async function adminGenerateCoa(
  * responses as stored (the answer policy is applied when the workbook is
  * built), the settings and programmes, the office's counts in the shape
  * readServiceStats_ gave, and who to share the workbook with.
+ *
+ * Only programmes listed in the Citizen's Charter are in it: the others, with
+ * their responses, are left out here, so no row, sheet or total counts them.
+ * The builders skip an inactive programme nobody used; one that is listed is
+ * reported whether or not clients are still offered it, so it goes in active.
  */
 export async function reportInputs(db, period) {
-  const [records, settings, services, statRows, admins] = [
+  const [allRecords, settings, programmes, statRows, admins] = [
     await periodRecords(db, period),
     await readSettings(db),
     await allServices(db),
@@ -262,6 +267,11 @@ export async function reportInputs(db, period) {
       "select email from csm.admin_users where active order by created_at, user_id",
     ),
   ];
+  const services = programmes
+    .filter((service) => service.in_charter)
+    .map((service) => ({ ...service, active: true }));
+  const listed = new Set(services.map((service) => service.service_id));
+  const records = allRecords.filter((record) => listed.has(record.serviceId));
   const text = (value) => (value == null ? "" : String(value));
   const stats = Object.fromEntries(
     statRows.map((s) => [
@@ -275,6 +285,7 @@ export async function reportInputs(db, period) {
   );
   return {
     records,
+    unlisted: allRecords.length - records.length,
     settings,
     services,
     stats,
@@ -356,7 +367,11 @@ export async function adminGenerateReport(ctx, periodInput, token) {
     }
     const inputs = await reportInputs(tx, period);
     if (!inputs.records.length)
-      throw new UserError(`There are no responses for ${period.label} yet.`);
+      throw new UserError(
+        inputs.unlisted
+          ? `Every response for ${period.label} is for a program not listed in the Citizen’s Charter, so there is nothing to report. Check the programs under Programs.`
+          : `There are no responses for ${period.label} yet.`,
+      );
 
     const known = safeTrim(inputs.settings[FOLDER_SETTINGS.reports]);
     const built = await fileReport(ctx, period, inputs, session.email, known);

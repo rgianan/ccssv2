@@ -86,7 +86,8 @@ Supabase, answered by the same Vercel function. Until cutover nothing changes:
   require the same answers from both.
 - `npm run db:migrate` applies `server/schema/*.sql` to `DATABASE_URL`, and
   `npm run db:seed` adds the default programmes and settings. All the `db:`
-  scripts read `.env` or `.env.local`.
+  scripts read `.env` or `.env.local`. When a release adds a schema file, run
+  the migration before deploying the code that needs it.
 - `npm run db:check` times a few reads and one rolled-back submission, and
   changes nothing. `npm run db:user` creates an administrator or sets a new
   password, typed at a hidden prompt.

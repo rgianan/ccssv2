@@ -46,7 +46,11 @@ async function both(action, args) {
     adminGetUsers: `adminGetUsers('t')`,
     adminGetAuditLog: `adminGetAuditLog(__a.filters || {}, 't')`,
   }[action];
-  return { actual: reply.data, expected: gas.call(call, { __a: args }) };
+  // The Citizen's Charter flag came after the sheets, so they lack it.
+  const actual = Array.isArray(reply.data)
+    ? reply.data.map(({ in_charter, ...row }) => row)
+    : reply.data;
+  return { actual, expected: gas.call(call, { __a: args }) };
 }
 
 const same = async (action, args = {}) => {

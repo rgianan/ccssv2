@@ -886,6 +886,9 @@ export function ReportsPanel({ period, onError }) {
                   <td className="program-cell">
                     <strong>{row.code}</strong>
                     <small title={row.name_en}>{row.name_en}</small>
+                    {row.in_charter === false && (
+                      <small>Not in the report</small>
+                    )}
                   </td>
                   <td className="numeric">{row.respondents}</td>
                   <td>
@@ -972,9 +975,9 @@ export function ReportsPanel({ period, onError }) {
             <h2>Generate the CSM Summary Report</h2>
             <p>
               An Excel workbook in the ARTA layout: a CSM Summary sheet, a DATA
-              sheet, and one worksheet per program for{" "}
-              <b>{describePeriod(period)}</b>. It saves the counts above first,
-              and takes a few seconds.
+              sheet, and one worksheet per main program listed in the Citizen’s
+              Charter, for <b>{describePeriod(period)}</b>. It saves the counts
+              above first, and takes a few seconds.
             </p>
           </div>
         </div>
@@ -1049,6 +1052,7 @@ const blankService = {
   name_tl: "",
   category: "main",
   active: true,
+  in_charter: true,
   has_fees: false,
   sort_order: "",
 };
@@ -1190,6 +1194,9 @@ export function ServicesPanel({ onError }) {
                       <td>
                         {service.category === "main" ? "Main program" : "Other"}
                         {service.has_fees && <small>Charges a fee</small>}
+                        {service.in_charter === false && (
+                          <small>Not in the report</small>
+                        )}
                       </td>
                       <td>
                         {pending ? (
@@ -1219,6 +1226,7 @@ export function ServicesPanel({ onError }) {
                             setForm({
                               ...service,
                               has_fees: service.has_fees === true,
+                              in_charter: service.in_charter !== false,
                               sort_order: service.sort_order ?? "",
                             });
                             showForm();
@@ -1248,8 +1256,8 @@ export function ServicesPanel({ onError }) {
           <div>
             <h2>{form.service_id ? "Edit program" : "Add a main program"}</h2>
             <p>
-              Main programs get their own worksheet and their own row in the CSM
-              Summary Report.
+              Main programs listed in the Citizen’s Charter get their own
+              worksheet and their own row in the CSM Summary Report.
             </p>
           </div>
           {form.service_id && (
@@ -1328,16 +1336,33 @@ export function ServicesPanel({ onError }) {
             />
           </label>
         </div>
-        <label className="toggle-label">
-          <input
-            type="checkbox"
-            checked={form.active}
-            onChange={(event) =>
-              setForm({ ...form, active: event.target.checked })
-            }
-          />{" "}
-          Offered on the client form
-        </label>
+        <div className="field-grid">
+          <label className="toggle-label">
+            <input
+              type="checkbox"
+              checked={form.active}
+              onChange={(event) =>
+                setForm({ ...form, active: event.target.checked })
+              }
+            />{" "}
+            Offered on the client form
+          </label>
+          <label className="toggle-label">
+            <input
+              type="checkbox"
+              checked={form.in_charter}
+              onChange={(event) =>
+                setForm({ ...form, in_charter: event.target.checked })
+              }
+            />{" "}
+            Listed in the Office’s Citizen’s Charter
+          </label>
+        </div>
+        <small className="field-note">
+          Only programs listed in the Citizen’s Charter are in the CSM Summary
+          Report. Untick it and the program’s responses and counts are left out
+          of the report and its totals; nothing is deleted.
+        </small>
         <label className="toggle-label">
           <input
             type="checkbox"

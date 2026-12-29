@@ -135,7 +135,11 @@ async function sameRead(action, args = {}, adjust = (x) => x) {
     { db },
   );
   assert.equal(reply.ok, true, reply.error);
-  assert.deepEqual(adjust(aligned(reply.data)), adjust(expected));
+  // The Citizen's Charter flag came after the sheets, so they lack it.
+  const data = Array.isArray(reply.data)
+    ? reply.data.map(({ in_charter, ...row }) => row)
+    : reply.data;
+  assert.deepEqual(adjust(aligned(data)), adjust(expected));
 }
 
 const pick = (predicate, what) => {
@@ -206,6 +210,39 @@ describe("programs", () => {
     sameRead("adminGetServices", {}, (list) =>
       list.map(({ rowIndex, ...service }) => service),
     ));
+
+  test("the Citizen's Charter flag: on for a new program, kept when left out", () =>
+    oursAlone(async () => {
+      const save = async (payload) => {
+        const reply = await handleRequest(
+          {
+            action: "adminSaveService",
+            adminToken: tokens.superadmin,
+            payload: { code: "CHARTER", name_en: "Charter", ...payload },
+          },
+          { db },
+        );
+        assert.equal(reply.ok, true, reply.error);
+        const [row] = await db.query(
+          "select service_id, in_charter from csm.services where code = 'CHARTER'",
+        );
+        return row;
+      };
+      const { service_id, in_charter } = await save({});
+      assert.equal(in_charter, true);
+      const flag = async (payload) =>
+        (await save({ service_id, ...payload })).in_charter;
+      assert.equal(await flag({ in_charter: false }), false);
+      const [entry] = await db.query(
+        "select details from csm.audit_log order by seq desc limit 1",
+      );
+      assert.match(JSON.stringify(entry.details), /in_charter\W+false/);
+      assert.equal(await flag({}), false);
+      assert.equal(await flag({ in_charter: true }), true);
+      await db.query("delete from csm.services where service_id = $1", [
+        service_id,
+      ]);
+    }));
 });
 
 describe("settings", () => {

@@ -370,3 +370,50 @@ describe("the workbook itself", () => {
     assert.equal(tallest, 409);
   });
 });
+
+describe("programs listed in the Citizen's Charter", () => {
+  const period = normalizePeriod({ type: "quarter", year: 2026, quarter: 3 });
+  const setListed = (id, listed) =>
+    db.query("update csm.services set in_charter = $2 where service_id = $1", [
+      id,
+      listed,
+    ]);
+
+  test("one not listed is left out of every sheet and total", async () => {
+    const all = await reportInputs(db, period);
+    const its = all.records.filter((r) => r.serviceId === "S-FREE").length;
+    assert.ok(its > 0, "the program has responses in the period");
+    await setListed("S-FREE", false);
+    try {
+      const { node, apps, inputs } = await bothWorkbooks(period);
+      assert.deepEqual(differences(node, apps), []);
+      assert.equal(inputs.records.length, all.records.length - its);
+      assert.ok(
+        !node.some((sheet) => sheet.name === sheetNameFor("SIAP 1", [])),
+      );
+      const data = node.find((sheet) => sheet.name === "DATA");
+      assert.equal(
+        Object.keys(data.cells).filter((at) => at.endsWith(",21")).length,
+        inputs.records.length + 1,
+      );
+    } finally {
+      await setListed("S-FREE", true);
+    }
+  });
+
+  test("one listed is in it though withdrawn and unused", async () => {
+    await db.query(
+      `insert into csm.services (service_id, code, name_en, active)
+       values ('S-IDLE', 'IDLE', 'Idle', false)`,
+    );
+    try {
+      const { node } = await bothWorkbooks(period);
+      assert.ok(node.some((sheet) => sheet.name === "IDLE"));
+      await setListed("S-IDLE", false);
+      const without = await bothWorkbooks(period);
+      assert.ok(!without.node.some((sheet) => sheet.name === "IDLE"));
+    } finally {
+      await db.query("delete from csm.services where service_id = 'S-IDLE'");
+    }
+  });
+});

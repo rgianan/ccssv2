@@ -26,7 +26,7 @@ import { applyAnswerPolicy, overallScore, round2 } from "../scores.mjs";
  * namesake used, so the screens need no change.
  */
 
-const SERVICE_COLUMNS = `service_id, code, name_en, name_tl, category, active, has_fees, sort_order`;
+const SERVICE_COLUMNS = `service_id, code, name_en, name_tl, category, active, has_fees, in_charter, sort_order`;
 const SERVICE_ORDER = `order by sort_order, created_at, service_id`;
 
 /** Every programme, withdrawn ones included, in the order the list shows. */
@@ -72,7 +72,8 @@ export async function adminGetOverview(ctx, periodInput, token) {
     ),
   ]);
   // Read through the report's answer policy, so the dashboard and the filed
-  // workbook give the same score for the same quarter.
+  // workbook give the same score for the same quarter — unless a programme
+  // outside the Citizen's Charter was used: it counts here, not in the report.
   const records = applyAnswerPolicy(rows, services);
 
   const byService = new Map();
@@ -304,6 +305,7 @@ export async function adminGetServiceStats(ctx, periodInput, token) {
       code: service.code,
       name_en: service.name_en,
       category: service.category,
+      in_charter: service.in_charter,
       respondents: respondentsOf.get(service.service_id) || 0,
       clients: text(stat.clients),
       transactions: text(stat.transactions),

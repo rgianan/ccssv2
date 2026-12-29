@@ -97,7 +97,7 @@ export async function adminSaveService(ctx, payload, token) {
       );
       if (taken) throw clash;
       const [current] = await tx.query(
-        "select sort_order, has_fees from csm.services where service_id = $1 for update",
+        "select sort_order, has_fees, in_charter from csm.services where service_id = $1 for update",
         [serviceId],
       );
       if (!serviceId)
@@ -127,15 +127,32 @@ export async function adminSaveService(ctx, payload, token) {
         : current
           ? current.has_fees === true
           : false;
+      // Likewise the Citizen's Charter flag, which a new programme starts with.
+      const inCharter = Object.hasOwn(payload, "in_charter")
+        ? payload.in_charter !== false &&
+          String(payload.in_charter).toLowerCase() !== "false"
+        : current
+          ? current.in_charter
+          : true;
 
       await tx.query(
-        `insert into csm.services (service_id, code, name_en, name_tl, category, active, has_fees, sort_order)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
+        `insert into csm.services (service_id, code, name_en, name_tl, category, active, has_fees, sort_order, in_charter)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict (service_id) do update set
            code = excluded.code, name_en = excluded.name_en, name_tl = excluded.name_tl,
            category = excluded.category, active = excluded.active, has_fees = excluded.has_fees,
-           sort_order = excluded.sort_order, updated_at = now()`,
-        [serviceId, code, nameEn, nameTl, category, active, hasFees, sortOrder],
+           sort_order = excluded.sort_order, in_charter = excluded.in_charter, updated_at = now()`,
+        [
+          serviceId,
+          code,
+          nameEn,
+          nameTl,
+          category,
+          active,
+          hasFees,
+          sortOrder,
+          inCharter,
+        ],
       );
     });
   } catch (error) {

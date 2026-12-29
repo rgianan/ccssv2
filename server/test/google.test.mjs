@@ -554,6 +554,19 @@ describe("generating a report", () => {
     );
     assert.equal(sent, null);
   });
+
+  test("says why when every response is for a program not listed", async () => {
+    await db.query("update csm.services set in_charter = false");
+    try {
+      const reply = await as("admin", {
+        action: "adminGenerateReport",
+        period: { type: "quarter", year: 2026, quarter: 3 },
+      });
+      assert.match(reply.error, /not listed in the Citizen’s Charter/);
+    } finally {
+      await db.query("update csm.services set in_charter = true");
+    }
+  });
 });
 
 describe("uploads", () => {

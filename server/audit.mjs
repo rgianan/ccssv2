@@ -71,6 +71,10 @@ export function auditTarget(action, body, actor, { moved, now } = {}) {
         details: {
           code: safeTrim(payload.code),
           category: safeTrim(payload.category),
+          // Whether it is in the report: this changes the filed figures.
+          ...(Object.hasOwn(payload, "in_charter") && {
+            in_charter: safeTrim(payload.in_charter),
+          }),
         },
       };
     case "adminSaveSettings":

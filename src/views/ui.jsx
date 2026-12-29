@@ -1,4 +1,4 @@
-import React, { useId } from "react";
+import React, { useEffect, useId } from "react";
 
 /**
  * Shared interface primitives: loading placeholders and tooltips.
@@ -287,5 +287,34 @@ export function Tip({
         {text}
       </span>
     </span>
+  );
+}
+
+/**
+ * A short confirmation at the foot of the screen, for a change that worked.
+ * It is seen wherever the page is scrolled to, and goes by itself; failures
+ * stay beside the form instead, since those must not disappear.
+ *
+ * `message` is an object so that saving twice shows the same words afresh.
+ * The live region is always on the page: one added together with its text is
+ * not reliably read out.
+ */
+export function Snackbar({ message, onClose }) {
+  useEffect(() => {
+    if (!message) return;
+    const timer = setTimeout(onClose, 5000);
+    return () => clearTimeout(timer);
+  }, [message]);
+  return (
+    <div className="snackbar-region" role="status">
+      {message && (
+        <div className="snackbar">
+          <span>{message.text}</span>
+          <button type="button" onClick={onClose} aria-label="Dismiss">
+            ×
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

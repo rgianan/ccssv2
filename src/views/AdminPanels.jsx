@@ -44,6 +44,7 @@ import {
   SkeletonLines,
   SkeletonRegion,
   SkeletonTable,
+  Snackbar,
   Tip,
 } from "./ui";
 
@@ -1063,7 +1064,7 @@ export function ServicesPanel({ onError }) {
     [form, setForm] = useState(blankService),
     [saving, setSaving] = useState(false),
     [pendingId, setPendingId] = useState(""),
-    [notice, setNotice] = useState(""),
+    [saved, setSaved] = useState(null),
     [error, setError] = useState(""),
     [failed, setFailed] = useState(false);
 
@@ -1109,7 +1110,7 @@ export function ServicesPanel({ onError }) {
     event.preventDefault();
     setSaving(true);
     setError("");
-    setNotice("");
+    setSaved(null);
 
     const previous = services;
     const draft = form;
@@ -1128,7 +1129,9 @@ export function ServicesPanel({ onError }) {
 
     try {
       await saveAdminService(draft);
-      setNotice(draft.service_id ? "Program updated." : "Program added.");
+      setSaved({
+        text: `${draft.code} ${draft.service_id ? "updated" : "added"}.`,
+      });
       // Read back rather than patching the provisional row in place: the
       // server assigns the id and the sort order, and the list is ordered by
       // the latter.
@@ -1270,7 +1273,7 @@ export function ServicesPanel({ onError }) {
             </button>
           )}
         </div>
-        <Feedback error={error} notice={notice} />
+        <Feedback error={error} />
         <label>
           Short code <b>*</b>
           <input
@@ -1388,6 +1391,7 @@ export function ServicesPanel({ onError }) {
               : "Add program"}
         </button>
       </form>
+      <Snackbar message={saved} onClose={() => setSaved(null)} />
     </section>
   );
 }

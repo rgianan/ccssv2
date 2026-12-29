@@ -1663,3 +1663,59 @@ table.fit {
     grid-template-columns: 110px 1fr 40px;
   }
 }
+
+/* A change that worked, confirmed at the foot of the screen. The region spans
+   the width but lets clicks through to the page under it. */
+.snackbar-region {
+  position: fixed;
+  inset: auto 16px 24px;
+  z-index: 50;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.snackbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 480px;
+  padding: 6px 6px 6px 18px;
+  border-radius: var(--radius-control);
+  background: var(--ink);
+  color: #fff;
+  font-size: var(--text-small);
+  font-weight: 600;
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+  animation: snackbar-in 0.2s ease-out;
+}
+.snackbar button {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.snackbar button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+.snackbar button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+@keyframes snackbar-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .snackbar {
+    animation: none;
+  }
+}

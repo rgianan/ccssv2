@@ -98,7 +98,9 @@ export async function adminGenerateCoa(
       sameCoaDetails(issuedCoaDetails(record), coaDetailsOf(record))
     )
       return already(
-        `This certificate was already issued and emailed on ${record.coaIssuedAt || "an earlier attempt"}.`,
+        // Not "and emailed": the certificate is recorded before its email is
+        // sent, and that attempt may have failed or been cut off there.
+        `It was already issued${record.coaIssuedAt ? ` on ${record.coaIssuedAt}` : ""}, so nothing was sent again. If the client did not receive the email, use Reissue to send it.`,
       );
     // The list the administrator clicked from said this was not issued yet;
     // another administrator, or an earlier click, got there first.

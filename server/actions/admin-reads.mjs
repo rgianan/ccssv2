@@ -76,15 +76,20 @@ export async function adminGetOverview(ctx, periodInput, token) {
   // outside the Citizen's Charter was used: it counts here, not in the report.
   const records = applyAnswerPolicy(rows, services);
 
+  // By id and under the present name, as the report groups them: a response
+  // keeps the code its programme had when it was submitted.
+  const serviceOf = new Map(services.map((s) => [s.service_id, s]));
   const byService = new Map();
   for (const record of records) {
-    if (!byService.has(record.serviceCode))
-      byService.set(record.serviceCode, {
-        code: record.serviceCode,
-        name: record.serviceName,
+    if (!byService.has(record.serviceId)) {
+      const service = serviceOf.get(record.serviceId);
+      byService.set(record.serviceId, {
+        code: service.code,
+        name: service.name_en,
         records: [],
       });
-    byService.get(record.serviceCode).records.push(record);
+    }
+    byService.get(record.serviceId).records.push(record);
   }
   const aware = records.filter((r) => ["1", "2", "3"].includes(r.cc1)).length;
 
@@ -137,6 +142,7 @@ function publicResponse(record) {
     sex: record.sex,
     age: record.age,
     region: record.region,
+    serviceId: record.serviceId,
     serviceCode: record.serviceCode,
     serviceName: record.serviceName,
     otherService: record.otherService,
@@ -190,7 +196,7 @@ export async function adminGetResponses(ctx, filters, token) {
     );
   const filter = where.length ? `where ${where.join(" and ")}` : "";
 
-  const [[{ total }], rows] = await Promise.all([
+  const [[{ total }], rows, services] = await Promise.all([
     ctx.db.query(
       `select count(*)::int as total from csm.responses ${filter}`,
       params,
@@ -201,9 +207,24 @@ export async function adminGetResponses(ctx, filters, token) {
        limit ${Math.trunc(limit)} offset ${Math.trunc(Math.min(offset, 1e15))}`,
       params,
     ),
+    allServices(ctx.db),
   ]);
+  const described = new Set(
+    services.filter((s) => s.category === "other").map((s) => s.service_id),
+  );
   return {
-    rows: rows.map((row) => publicResponse(responseRecord(row))),
+    // Read through the same answer policy as the Overview and the report, so
+    // one response has one score wherever it is shown.
+    rows: applyAnswerPolicy(rows.map(responseRecord), services).map(
+      (record) => ({
+        ...publicResponse(record),
+        // Text typed for Other services before the client chose a main
+        // programme; it used to be stored, and was shown as the programme.
+        otherService: described.has(record.serviceId)
+          ? record.otherService
+          : "",
+      }),
+    ),
     total,
     offset,
     limit,

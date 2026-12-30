@@ -39,6 +39,7 @@ import {
   SkeletonLines,
   SkeletonRegion,
   SkeletonTable,
+  Snackbar,
   Tip,
 } from "./ui";
 import { CC_QUESTIONS, SQD_QUESTIONS, ccTallyOptions } from "../lib/csm";
@@ -1092,7 +1093,10 @@ function ChangeProgram({ row, onDone, onError }) {
         setServices(list);
         // Starts on the program the response already carries, so the select
         // reads as "this is where it sits" rather than proposing a move.
-        const current = list.find((entry) => entry.code === row.serviceCode);
+        const current = list.find(
+          // By id: the code may have been renamed since, or reused.
+          (entry) => entry.service_id === row.serviceId,
+        );
         setServiceId(current?.service_id || "");
         setOtherService(row.otherService || "");
       })
@@ -1314,7 +1318,7 @@ function ResponsesPanel({ onError }) {
     [draftQuery, setDraftQuery] = useState(""),
     [offset, setOffset] = useState(0),
     [loading, setLoading] = useState(true),
-    [notice, setNotice] = useState(""),
+    [notice, setNotice] = useState(null),
     [reclassifying, setReclassifying] = useState(""),
     [reload, setReload] = useState(0),
     [failed, setFailed] = useState(false),
@@ -1370,7 +1374,7 @@ function ResponsesPanel({ onError }) {
     event.preventDefault();
     setExpanded("");
     setReclassifying("");
-    setNotice("");
+    setNotice(null);
     setOffset(0);
     setQuery(draftQuery.trim());
   };
@@ -1378,7 +1382,7 @@ function ResponsesPanel({ onError }) {
   // Collapsing a row puts away the form inside it, so reopening it later does
   // not resume a half-made change against a row that may since have moved.
   const toggleDetails = (referenceId) => {
-    setNotice("");
+    setNotice(null);
     setReclassifying("");
     setExpanded(expanded === referenceId ? "" : referenceId);
   };
@@ -1475,11 +1479,7 @@ function ResponsesPanel({ onError }) {
           ))}
         </dl>
       </details>
-      {notice && (
-        <div className="notice reclassify-notice" role="status">
-          {notice}
-        </div>
-      )}
+      <Snackbar message={notice} onClose={() => setNotice(null)} />
       <div className={`table-scroll${loading ? " is-refreshing" : ""}`}>
         <table>
           <thead>
@@ -1600,7 +1600,7 @@ function ResponsesPanel({ onError }) {
               onError={onError}
               onDone={(message) => {
                 setReclassifying("");
-                setNotice(message);
+                setNotice({ text: message });
                 // The row on screen is from before the move.
                 setReload((value) => value + 1);
               }}
@@ -1609,7 +1609,7 @@ function ResponsesPanel({ onError }) {
             <button
               className="mini-button"
               onClick={() => {
-                setNotice("");
+                setNotice(null);
                 setReclassifying(openRow.referenceId);
               }}
             >

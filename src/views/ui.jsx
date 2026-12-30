@@ -295,14 +295,18 @@ export function Tip({
  * It is seen wherever the page is scrolled to, and goes by itself; failures
  * stay beside the form instead, since those must not disappear.
  *
+ * With `keep` it stays until dismissed or replaced: for one that says something
+ * is left to do, or whether a client was told. The rest stay five seconds, or
+ * as long as a longer one takes to read.
+ *
  * `message` is an object so that saving twice shows the same words afresh.
  * The live region is always on the page: one added together with its text is
  * not reliably read out.
  */
 export function Snackbar({ message, onClose }) {
   useEffect(() => {
-    if (!message) return;
-    const timer = setTimeout(onClose, 5000);
+    if (!message || message.keep) return;
+    const timer = setTimeout(onClose, Math.max(5000, message.text.length * 80));
     return () => clearTimeout(timer);
   }, [message]);
   return (

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { handleRequest } from "../dispatch.mjs";
+import { asShownNow } from "../import/verify.mjs";
 import { appsScript } from "./apps-script.mjs";
 import { ADMIN, buildDataset, loadIntoDb, loadIntoGas } from "./dataset.mjs";
 import { SERVICES, addServices, freshDatabase } from "./fixture.mjs";
@@ -50,7 +51,14 @@ async function both(action, args) {
   const actual = Array.isArray(reply.data)
     ? reply.data.map(({ in_charter, ...row }) => row)
     : reply.data;
-  return { actual, expected: gas.call(call, { __a: args }) };
+  const expected = gas.call(call, { __a: args });
+  return {
+    actual,
+    expected:
+      action === "adminGetResponses"
+        ? asShownNow(expected, actual, SERVICES)
+        : expected,
+  };
 }
 
 const same = async (action, args = {}) => {
@@ -120,6 +128,93 @@ describe("adminGetResponses", () => {
   ];
   for (const f of filters)
     test(JSON.stringify(f), () => same("adminGetResponses", { filters: f }));
+});
+
+describe("one response, wherever it is shown", () => {
+  const ask = async (action, args) => {
+    const reply = await handleRequest(
+      { action, adminToken: token, ...args },
+      { db },
+    );
+    assert.equal(reply.ok, true, reply.error);
+    return reply.data;
+  };
+  const period = { type: "quarter", year: 2019, quarter: 1 };
+  // Two responses alone in their quarter, put back as they were afterwards.
+  const alone = async (run) => {
+    const rows = await db.query(
+      "select * from csm.responses where service_id = 'S-FREE' order by seq limit 2",
+    );
+    try {
+      await db.query(
+        `update csm.responses set transaction_date = '2019-02-01', cc1 = '1',
+           sqd0='5', sqd1='5', sqd2='5', sqd3='5', sqd4='5', sqd5='1', sqd6='5', sqd7='5', sqd8='5'
+         where reference_id = any($1)`,
+        [rows.map((r) => r.reference_id)],
+      );
+      await run(rows.map((r) => r.reference_id));
+    } finally {
+      for (const r of rows)
+        await db.query(
+          `update csm.responses set transaction_date = $2, cc1 = $3, sqd0 = $4, sqd1 = $5, sqd2 = $6,
+             sqd3 = $7, sqd4 = $8, sqd5 = $9, sqd6 = $10, sqd7 = $11, sqd8 = $12,
+             service_code = $13, other_service = $14 where reference_id = $1`,
+          [
+            r.reference_id,
+            r.transaction_date,
+            r.cc1,
+            ...[0, 1, 2, 3, 4, 5, 6, 7, 8].map((n) => r[`sqd${n}`]),
+            r.service_code,
+            r.other_service,
+          ],
+        );
+    }
+  };
+
+  test("has one score: a free program's fee rating counts in neither", () =>
+    alone(async () => {
+      const list = await ask("adminGetResponses", { filters: { period } });
+      const overview = await ask("adminGetOverview", { period });
+      assert.deepEqual(
+        list.rows.map((r) => [r.overall, r.sqd5]),
+        [
+          [5, "N/A"],
+          [5, "N/A"],
+        ],
+      );
+      assert.equal(overview.overall, 5);
+    }));
+
+  test("is counted under its program's present name after a rename", () =>
+    alone(async ([first]) => {
+      await db.query(
+        "update csm.responses set service_code = 'OLD CODE' where reference_id = $1",
+        [first],
+      );
+      const { services } = await ask("adminGetOverview", { period });
+      assert.equal(services.length, 1);
+      assert.equal(services[0].respondents, 2);
+      assert.equal(
+        services[0].code,
+        SERVICES.find((s) => s.service_id === "S-FREE").code,
+      );
+    }));
+
+  test("does not show an Other services description under a main program", () =>
+    alone(async ([first]) => {
+      await db.query(
+        "update csm.responses set other_service = 'Left over' where reference_id = $1",
+        [first],
+      );
+      const { rows } = await ask("adminGetResponses", { filters: { period } });
+      assert.deepEqual(
+        rows.map((r) => [r.otherService, r.serviceId]),
+        [
+          ["", "S-FREE"],
+          ["", "S-FREE"],
+        ],
+      );
+    }));
 });
 
 describe("adminGetCoaRequests", () => {

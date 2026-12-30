@@ -1156,13 +1156,9 @@ td small {
   line-height: 1.5;
   color: var(--muted);
 }
-.reclassify-alert,
-.reclassify-notice {
+.reclassify-alert {
   flex-basis: 100%;
   margin: 0;
-}
-.reclassify-notice {
-  margin: 0 0 14px;
 }
 
 /* Explanations that must reach touch screens too. A tooltip needs a hover the
@@ -1475,7 +1471,7 @@ table.fit {
 }
 .upload-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
   gap: 14px;
 }
 .upload {
@@ -1688,6 +1684,11 @@ table.fit {
   box-shadow: var(--shadow);
   pointer-events: auto;
   animation: snackbar-in 0.2s ease-out;
+}
+.snackbar span {
+  padding: 6px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .snackbar button {
   width: 36px;

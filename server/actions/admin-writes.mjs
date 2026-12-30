@@ -291,11 +291,19 @@ export async function adminSaveUser(ctx, payload, token) {
       "You cannot demote or deactivate your own superadmin account.",
     );
 
+  // Editing names the account; adding does not. Without this, adding an email
+  // already in use replaced that person's name, role and password.
+  const userId = safeTrim(payload.user_id);
+  const taken = new UserError(
+    `An account for ${email} already exists. Use Edit in the list to change it.`,
+  );
+
   const user = await ctx.db.transaction(async (tx) => {
     const [existing] = await tx.query(
       "select user_id from csm.admin_users where email = $1 for update",
       [email],
     );
+    if (existing && !userId) throw taken;
     if (!existing && password.length < 12)
       throw new UserError(
         "New users require a password of at least 12 characters.",
@@ -305,6 +313,7 @@ export async function adminSaveUser(ctx, payload, token) {
     if (password) {
       // A new password ends every session opened with the old one — except
       // the one this superadmin is saving from, when it is their own.
+      const newId = userId || `U-${randomUUID().replace(/-/g, "").slice(0, 8)}`;
       const saved = await setUserPassword(tx, {
         email,
         password,
@@ -313,8 +322,10 @@ export async function adminSaveUser(ctx, payload, token) {
         active,
         // An existing account keeps its id whatever the request says: sessions
         // hang off it. Apps Script let a request rename it.
-        userId: existing ? undefined : safeTrim(payload.user_id) || undefined,
+        userId: existing ? undefined : newId,
       });
+      // Someone else added the same email between the check and the insert.
+      if (!existing && saved.user_id !== newId) throw taken;
       if (session.email === email)
         await restampSession(tx, token, saved.credential_version);
       return saved;

@@ -310,13 +310,17 @@ export const saveCoaDetails = async (payload) => {
 };
 /** `expectedStatus` is what the list showed when the button was pressed. */
 export const generateCoa = async (responseId, issueKey, expectedStatus = "") => {
-  const result = await adminCall("adminGenerateCoa", {
-    responseId,
-    issueKey,
-    expectedStatus,
-  });
-  invalidate("adminGetCoaRequests", "adminGetResponses", "adminGetOverview");
-  return result;
+  // Failed too: the backend moves a failed first issuance to ERROR, and one
+  // that timed out here may well have been issued there.
+  try {
+    return await adminCall("adminGenerateCoa", {
+      responseId,
+      issueKey,
+      expectedStatus,
+    });
+  } finally {
+    invalidate("adminGetCoaRequests", "adminGetResponses", "adminGetOverview");
+  }
 };
 
 /**
@@ -325,7 +329,13 @@ export const generateCoa = async (responseId, issueKey, expectedStatus = "") => 
  */
 export const changeResponseService = async (payload) => {
   const result = await adminCall("adminChangeResponseService", { payload });
-  invalidate("adminGetResponses", "adminGetOverview", "adminGetCoaRequests");
+  invalidate(
+    "adminGetResponses",
+    "adminGetOverview",
+    "adminGetCoaRequests",
+    // Its respondents column is counted from the responses.
+    "adminGetServiceStats",
+  );
   return result;
 };
 
@@ -352,7 +362,13 @@ export const saveAdminService = async (payload) => {
   const result = await adminCall("adminSaveService", { payload });
   // The public programme list and the fee flag both come from this sheet, so
   // the survey's own cached config has to go with it.
-  invalidate("adminGetServices", "getPortalConfig", "adminGetOverview");
+  // Reports lists the same programs, and which of them the report leaves out.
+  invalidate(
+    "adminGetServices",
+    "getPortalConfig",
+    "adminGetOverview",
+    "adminGetServiceStats",
+  );
   return result;
 };
 

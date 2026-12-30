@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, test } from "node:test";
 import { handleRequest } from "../dispatch.mjs";
+import { asShownNow } from "../import/verify.mjs";
 import { appsScript } from "./apps-script.mjs";
 import { ADMIN, buildDataset, loadIntoDb, loadIntoGas } from "./dataset.mjs";
 import { SERVICES, addServices, freshDatabase } from "./fixture.mjs";
@@ -139,7 +140,17 @@ async function sameRead(action, args = {}, adjust = (x) => x) {
   const data = Array.isArray(reply.data)
     ? reply.data.map(({ in_charter, ...row }) => row)
     : reply.data;
-  assert.deepEqual(adjust(aligned(data)), adjust(expected));
+  const services = await db.query(
+    "select service_id, category, has_fees from csm.services",
+  );
+  assert.deepEqual(
+    adjust(aligned(data)),
+    adjust(
+      action === "adminGetResponses"
+        ? asShownNow(expected, aligned(data), services)
+        : expected,
+    ),
+  );
 }
 
 const pick = (predicate, what) => {
@@ -404,7 +415,13 @@ describe("users", () => {
     ],
     [
       "a short password",
-      { email: STAFF, name: "Staff", role: "admin", password: "short" },
+      {
+        user_id: "U-staff",
+        email: STAFF,
+        name: "Staff",
+        role: "admin",
+        password: "short",
+      },
     ],
   ])
     test(`refuses ${name}`, async () => {
@@ -440,11 +457,29 @@ describe("users", () => {
         );
       const first = await signIn("long enough password");
       assert.equal(first.ok, true, first.error);
+      const add = (email) =>
+        handleRequest(
+          {
+            action: "adminSaveUser",
+            adminToken: tokens.superadmin,
+            payload: {
+              email,
+              name: "Someone Else",
+              role: "superadmin",
+              password: "a password of their own",
+            },
+          },
+          { db },
+        );
+      // Adding is not editing: the account and its password are untouched.
+      assert.match((await add("NEW@ched.gov.ph")).error, /already exists/);
+      assert.equal((await signIn("long enough password")).ok, true);
       await handleRequest(
         {
           action: "adminSaveUser",
           adminToken: tokens.superadmin,
           payload: {
+            user_id: first.data.user.user_id || "existing",
             email: "new@ched.gov.ph",
             name: "New Person",
             role: "admin",
@@ -468,6 +503,7 @@ describe("users", () => {
           action: "adminSaveUser",
           adminToken: tokens.superadmin,
           payload: {
+            user_id: "existing",
             email: ADMIN.email,
             name: "Portal Host",
             role: "superadmin",

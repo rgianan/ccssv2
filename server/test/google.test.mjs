@@ -196,7 +196,7 @@ describe("issuing a certificate", () => {
     assert.equal(reply.data.duplicate, true);
     assert.match(
       reply.data.emailStatus,
-      /^This certificate was already issued and emailed on /,
+      /^It was already issued on .*, so nothing was sent again\. If the client/,
     );
     assert.equal(gas.mail.length, mailed);
     assert.equal(google.log.files.length, filed);

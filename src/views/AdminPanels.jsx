@@ -48,17 +48,22 @@ import {
   Tip,
 } from "./ui";
 
-/** Shared notice strip so every panel reports success and failure the same way. */
-function Feedback({ error, notice }) {
-  return (
-    <>
-      {error && <div className="alert">{error}</div>}
-      {notice && <div className="notice">{notice}</div>}
-    </>
-  );
+/** What went wrong, beside the form it happened in. Successes are a Snackbar. */
+function Feedback({ error }) {
+  return error ? <div className="alert">{error}</div> : null;
 }
 
 // ------------------------- Certificates of Appearance ------------------------
+
+/**
+ * Whether an email went as intended, by the wording the backend and Worker.gs
+ * use. Anything else — it failed, there was no address, an earlier code no
+ * longer verifies — is for the office to act on, so its message stays up.
+ */
+const emailWentWell = (status = "") =>
+  /^(Emailed to \S+ with (the certificate attached|a link to the certificate)|The client was (emailed the reason|not emailed))\.$/.test(
+    status,
+  );
 
 const COA_STATUSES = ["REQUESTED", "ISSUED", "DECLINED", "ERROR"];
 
@@ -165,7 +170,7 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
     [editing, setEditing] = useState(null),
     [declining, setDeclining] = useState(null),
     [busyId, setBusyId] = useState(""),
-    [notice, setNotice] = useState(""),
+    [notice, setNotice] = useState(null),
     [error, setError] = useState(""),
     [failed, setFailed] = useState(false),
     [page, setPage] = useState(1);
@@ -185,18 +190,24 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
   // Tracks the filter a response belongs to, so switching tabs quickly cannot
   // leave the slower request's rows sitting under the newer tab.
   const wanted = useRef(status);
-  const load = (nextStatus = status, fresh = false) => {
+  // It is also the default: a certificate takes seconds to issue, and the list
+  // read afterwards is the tab open by then, not the one the click was on.
+  // Numbered, since two reads can be of the same tab: one sent before a
+  // certificate was issued must not land on top of the one sent after.
+  const latest = useRef(0);
+  const load = (nextStatus = wanted.current, fresh = false) => {
+    const request = ++latest.current;
     wanted.current = nextStatus;
     setLoading(true);
     return getCoaRequests({ status: nextStatus }, { fresh })
       .then((result) => {
-        if (wanted.current !== nextStatus) return;
+        if (request !== latest.current) return;
         setRows(result);
         if (failed) onError(null);
         setFailed(false);
       })
       .catch((thrown) => {
-        if (wanted.current !== nextStatus) return;
+        if (request !== latest.current) return;
         // The rows on screen are the previous filter's; under this one they
         // would be requests listed with a status they do not have.
         setRows([]);
@@ -204,7 +215,7 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
         onError(thrown);
       })
       .finally(() => {
-        if (wanted.current === nextStatus) setLoading(false);
+        if (request === latest.current) setLoading(false);
       });
   };
   useEffect(() => {
@@ -215,7 +226,7 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
     if (busyId) return;
     setBusyId(row.referenceId);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       const result = await generateCoa(
         row.referenceId,
@@ -224,9 +235,10 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
       );
       // Resolved, so a later deliberate reissue counts as a new attempt.
       clearIssueKey(row.referenceId);
-      setNotice(
-        `${result.duplicate ? "Already issued" : "Certificate issued"} for ${row.coaName}. ${result.emailStatus || ""}`.trim(),
-      );
+      setNotice({
+        text: `${result.duplicate ? "Already issued" : "Certificate issued"} for ${row.coaName}. ${result.emailStatus || ""}`.trim(),
+        keep: !emailWentWell(result.emailStatus),
+      });
       await load();
       // One fewer in the queue. Told now rather than at the next poll, so the
       // bell does not go on claiming work that was just finished.
@@ -234,6 +246,9 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
     } catch (issueError) {
       // The key survives so the next click is recognised as the same attempt.
       setError(issueError.message);
+      // A failed request is listed under Failed now, not where it was.
+      await load();
+      onQueueChanged();
     } finally {
       setBusyId("");
     }
@@ -252,7 +267,7 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
     const draft = declining;
     setBusyId(draft.referenceId);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       const result = await declineCoa({
         referenceId: draft.referenceId,
@@ -260,9 +275,10 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
         notify: draft.notify !== false,
       });
       setDeclining(null);
-      setNotice(
-        `Declined the request from ${draft.coaName}. ${result.emailStatus || ""}`.trim(),
-      );
+      setNotice({
+        text: `Declined the request from ${draft.coaName}. ${result.emailStatus || ""}`.trim(),
+        keep: !emailWentWell(result.emailStatus),
+      });
       await load();
       onQueueChanged();
     } catch (declineError) {
@@ -276,12 +292,12 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
     if (busyId) return;
     setBusyId(row.referenceId);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       await reopenCoa(row.referenceId);
-      setNotice(
-        `${row.coaName}'s request is back in the queue, awaiting release.`,
-      );
+      setNotice({
+        text: `${row.coaName}'s request is back in the queue, awaiting release.`,
+      });
       await load();
       onQueueChanged();
     } catch (reopenError) {
@@ -301,10 +317,14 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
    */
   async function saveDetails(event) {
     event.preventDefault();
-    setError("");
-    setNotice("");
+    if (busyId) return;
     const draft = editing;
-    const previous = rows;
+    // Holds the row's buttons: the new details are on screen already, and a
+    // certificate generated before they are stored would print the old ones.
+    setBusyId(draft.referenceId);
+    setError("");
+    setNotice(null);
+    const original = rows.find((row) => row.referenceId === draft.referenceId);
     setRows((current) =>
       current.map((row) =>
         row.referenceId === draft.referenceId ? { ...row, ...draft } : row,
@@ -316,18 +336,28 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
       // A deliberate change: the next issuance is a new attempt, never a
       // retry of one that timed out before the edit.
       clearIssueKey(draft.referenceId);
-      setNotice(
-        result?.reissueNeeded
+      setNotice({
+        text: result?.reissueNeeded
           ? "Certificate details saved. The certificate already issued — and what verification shows for it — keep the old details until you reissue."
           : "Certificate details saved.",
-      );
+        keep: !!result?.reissueNeeded,
+      });
       await load();
       // The queue is the same length, but the name the bell lists may not be.
       onQueueChanged();
     } catch (saveError) {
-      setRows(previous);
+      // That row alone: another tab's rows may be on screen by now.
+      setRows((current) =>
+        current.map((row) =>
+          // No original: the retry was made from another tab, so the row here
+          // was never changed.
+          original && row.referenceId === draft.referenceId ? original : row,
+        ),
+      );
       setEditing(draft);
       setError(saveError.message);
+    } finally {
+      setBusyId("");
     }
   }
 
@@ -371,7 +401,8 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
         {COA_FILTER_HELP[status]}
       </p>
 
-      <Feedback error={error} notice={notice} />
+      <Feedback error={error} />
+      <Snackbar message={notice} onClose={() => setNotice(null)} />
 
       {loading && !rows.length ? (
         <SkeletonRegion
@@ -456,7 +487,13 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
                         )}
                         <button
                           className="mini-button"
-                          onClick={() => setEditing({ ...row })}
+                          disabled={Boolean(busyId)}
+                          onClick={() => {
+                            // The dialogs show it too, and it is about
+                            // whichever request was tried before this one.
+                            setError("");
+                            setEditing({ ...row });
+                          }}
                         >
                           Edit
                         </button>
@@ -477,7 +514,10 @@ export function CertificatePanel({ onError, onQueueChanged = () => {} }) {
                             <button
                               className="mini-button"
                               disabled={Boolean(busyId)}
-                              onClick={() => setDeclining({ ...row })}
+                              onClick={() => {
+                                setError("");
+                                setDeclining({ ...row });
+                              }}
                             >
                               <Ban size={12} /> Decline
                             </button>
@@ -727,7 +767,7 @@ export function ReportsPanel({ period, onError }) {
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [generating, setGenerating] = useState(false),
-    [notice, setNotice] = useState(""),
+    [notice, setNotice] = useState(null),
     [error, setError] = useState(""),
     [failed, setFailed] = useState(false),
     [attempt, setAttempt] = useState(0);
@@ -737,7 +777,7 @@ export function ReportsPanel({ period, onError }) {
   useEffect(() => {
     let stale = false;
     setLoading(true);
-    setNotice("");
+    setNotice(null);
     Promise.all([getServiceStats(period), getGeneratedReports()])
       .then(([serviceStats, generated]) => {
         if (stale) return;
@@ -774,10 +814,10 @@ export function ReportsPanel({ period, onError }) {
   async function persist() {
     setSaving(true);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       await saveServiceStats(period, stats);
-      setNotice("Client and transaction counts saved.");
+      setNotice({ text: "Client and transaction counts saved." });
     } catch (saveError) {
       setError(saveError.message);
     } finally {
@@ -788,20 +828,27 @@ export function ReportsPanel({ period, onError }) {
   async function build() {
     setGenerating(true);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       // Persist first: the workbook reads these counts from the sheet, so an
       // unsaved edit would silently not appear in the generated report.
       await saveServiceStats(period, stats);
       const report = await generateReport(period);
-      setNotice(
-        `Report ready: ${report.name}. ${report.accessNote || ""}`.trim(),
-      );
-      setReports(await getGeneratedReports());
+      setNotice({
+        text: `Report ready: ${report.name}. ${report.accessNote || ""}`.trim(),
+        keep: !!report.accessNote,
+      });
       // Opening is a convenience, not the record — the workbook is listed
       // below either way, and accessNote explains a refused share.
       if (report.url && !report.accessNote)
         window.open(report.url, "_blank", "noreferrer");
+      // Its own failure: the report exists, and "could not generate" would
+      // have it generated a second time.
+      await getGeneratedReports().then(setReports, () =>
+        setError(
+          "The report was generated, but the list below could not be refreshed. Reload the page to see it.",
+        ),
+      );
     } catch (buildError) {
       setError(buildError.message);
     } finally {
@@ -851,7 +898,8 @@ export function ReportsPanel({ period, onError }) {
 
   return (
     <section className="stacked">
-      <Feedback error={error} notice={notice} />
+      <Feedback error={error} />
+      <Snackbar message={notice} onClose={() => setNotice(null)} />
 
       {/* Two numbered steps, in the order they are done. Save counts used to
           sit at the top of this card, a screen away from Generate report —
@@ -1226,6 +1274,7 @@ export function ServicesPanel({ onError }) {
                           className="mini-button"
                           disabled={pending}
                           onClick={() => {
+                            setError("");
                             setForm({
                               ...service,
                               has_fees: service.has_fees === true,
@@ -1424,7 +1473,7 @@ export function SettingsPanel({ onError, canSign = false }) {
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [uploading, setUploading] = useState(""),
-    [notice, setNotice] = useState(""),
+    [notice, setNotice] = useState(null),
     [error, setError] = useState(""),
     [failed, setFailed] = useState(false),
     [attempt, setAttempt] = useState(0);
@@ -1450,19 +1499,22 @@ export function SettingsPanel({ onError, canSign = false }) {
     event.preventDefault();
     setSaving(true);
     setError("");
-    setNotice("");
-    // What is on screen is already what was typed, so there is nothing to
-    // render optimistically — but the previous values are kept so a failure
-    // can put them back rather than leaving the form showing values the
-    // server rejected as though they had been accepted.
-    const previous = settings;
+    setNotice(null);
     try {
-      const stored = await saveAdminSettings(settings);
+      // Only the fields on this form that this account may change. The whole
+      // record carried the template and e-signature as they were when the page
+      // opened, and put them back over one uploaded since from another window.
+      const stored = await saveAdminSettings(
+        Object.fromEntries(
+          SETTING_FIELDS.filter(
+            ([key]) => canSign || !SIGNING_FIELDS.includes(key),
+          ).map(([key]) => [key, settings[key] || ""]),
+        ),
+      );
       setSettings(stored);
       seedCache(cacheKeys.settings, stored);
-      setNotice("Settings saved.");
+      setNotice({ text: "Settings saved." });
     } catch (saveError) {
-      setSettings(previous);
       setError(saveError.message);
     } finally {
       setSaving(false);
@@ -1473,7 +1525,7 @@ export function SettingsPanel({ onError, canSign = false }) {
     if (!file) return;
     setUploading(kind);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       const result =
         kind === "template"
@@ -1496,7 +1548,7 @@ export function SettingsPanel({ onError, canSign = false }) {
         [nameKey]: stored[nameKey],
       }));
       seedCache(cacheKeys.settings, stored);
-      setNotice(`${result.name} uploaded.`);
+      setNotice({ text: `${result.name} uploaded.` });
     } catch (uploadError) {
       setError(uploadError.message);
     } finally {
@@ -1550,7 +1602,8 @@ export function SettingsPanel({ onError, canSign = false }) {
 
   return (
     <form className="stacked" onSubmit={save}>
-      <Feedback error={error} notice={notice} />
+      <Feedback error={error} />
+      <Snackbar message={notice} onClose={() => setNotice(null)} />
       <article className="panel">
         <div className="panel-head">
           <div>
@@ -1616,8 +1669,14 @@ export function SettingsPanel({ onError, canSign = false }) {
             <input
               type="file"
               accept=".docx,.doc"
-              disabled={!canSign}
-              onChange={(event) => upload("template", event.target.files?.[0])}
+              disabled={!canSign || Boolean(uploading)}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                // Emptied, or choosing the same file again after a failed
+                // upload changes nothing and so does nothing.
+                event.target.value = "";
+                upload("template", file);
+              }}
             />
           </label>
           <label className="upload">
@@ -1635,8 +1694,12 @@ export function SettingsPanel({ onError, canSign = false }) {
             <input
               type="file"
               accept="image/png,image/jpeg,image/webp"
-              disabled={!canSign}
-              onChange={(event) => upload("signature", event.target.files?.[0])}
+              disabled={!canSign || Boolean(uploading)}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                upload("signature", file);
+              }}
             />
           </label>
         </div>
@@ -1661,7 +1724,7 @@ export function UsersPanel({ onError }) {
     [loading, setLoading] = useState(true),
     [form, setForm] = useState(blankUser),
     [saving, setSaving] = useState(false),
-    [notice, setNotice] = useState(""),
+    [notice, setNotice] = useState(null),
     [error, setError] = useState(""),
     [failed, setFailed] = useState(false);
   const load = () =>
@@ -1699,16 +1762,16 @@ export function UsersPanel({ onError }) {
     event.preventDefault();
     setSaving(true);
     setError("");
-    setNotice("");
+    setNotice(null);
     try {
       await saveAdminUser(form);
-      setNotice(
-        !form.user_id
+      setNotice({
+        text: !form.user_id
           ? "User added."
           : form.password
             ? "User updated. Any other sessions signed in with the old password have been ended."
             : "User updated.",
-      );
+      });
       setForm(blankUser);
       await load();
     } catch (saveError) {
@@ -1782,6 +1845,7 @@ export function UsersPanel({ onError }) {
                       <button
                         className="mini-button"
                         onClick={() => {
+                          setError("");
                           setForm({ ...user, password: "" });
                           showForm();
                         }}
@@ -1813,7 +1877,8 @@ export function UsersPanel({ onError }) {
             </button>
           )}
         </div>
-        <Feedback error={error} notice={notice} />
+        <Feedback error={error} />
+        <Snackbar message={notice} onClose={() => setNotice(null)} />
         <label>
           Name <b>*</b>
           <input

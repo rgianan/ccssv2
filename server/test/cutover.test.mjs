@@ -50,7 +50,11 @@ const publicRow = async (referenceId) => {
     },
     { db },
   );
-  return reply.data.rows.find((r) => r.referenceId === referenceId);
+  const row = reply.data.rows.find((r) => r.referenceId === referenceId);
+  if (!row) return undefined;
+  // The program's id came after the sheets, so their answer lacks it.
+  const { serviceId, ...rest } = row;
+  return rest;
 };
 const gasRow = (referenceId) =>
   gas

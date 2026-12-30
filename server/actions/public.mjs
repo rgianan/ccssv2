@@ -175,7 +175,12 @@ async function checkedSubmission(db, formData, now) {
   if (sex && sex !== "MALE" && sex !== "FEMALE")
     return { reply: badRequest("Please choose a valid option for sex.") };
 
-  const otherService = safeTrim(formData.otherService).slice(0, 200);
+  // The form keeps what was typed there when the client then picks a main
+  // programme, so it is taken only where it was asked for.
+  const otherService =
+    service.category === "other"
+      ? safeTrim(formData.otherService).slice(0, 200)
+      : "";
   if (service.category === "other" && !otherService)
     return { reply: badRequest("Please specify the service you availed.") };
 

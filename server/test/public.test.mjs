@@ -64,6 +64,13 @@ describe("getPortalConfig", () => {
 });
 
 describe("submitResponse", () => {
+  test("leaves out an Other services description under a main program", async () => {
+    const reply = await submit(
+      validForm({ submissionId: "left-over", otherService: "Typed earlier" }),
+    );
+    assert.equal((await stored(reply.referenceId)).other_service, "");
+  });
+
   test("stores a valid response and returns its reference", async () => {
     const reply = await submit(
       validForm({ submissionId: "form-1", age: "", suggestions: "  Thanks  " }),

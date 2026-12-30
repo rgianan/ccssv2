@@ -187,7 +187,10 @@ code {
   transform: translate(var(--tip-x), 3px);
   background: #16223c;
   color: #fff;
-  font: 600 var(--text-caption)/1.45 "DM Sans", system-ui, sans-serif;
+  font:
+    600 var(--text-caption)/1.45 "DM Sans",
+    system-ui,
+    sans-serif;
   letter-spacing: 0.01em;
   text-align: center;
   padding: 7px 10px;
@@ -292,8 +295,10 @@ code {
 }
 /* Nothing hovers on a touch screen: the bubble would either never show or
    stick after a tap. Every trigger carries its own visible label or an
-   aria-label, so dropping it there loses nothing. */
-@media (hover: none) {
+   aria-label, so dropping it there loses nothing. Nor on a narrow window,
+   where a bubble — laid out even while hidden — ran past the edge and made the
+   whole page scroll sideways. */
+@media (hover: none), (max-width: 640px) {
   .tip-bubble {
     display: none;
   }
@@ -455,7 +460,9 @@ code {
   line-height: 1.25;
 }
 .brand strong {
-  font: 800 var(--text-body) Manrope, sans-serif;
+  font:
+    800 var(--text-body) Manrope,
+    sans-serif;
   color: var(--blue);
 }
 .brand small {

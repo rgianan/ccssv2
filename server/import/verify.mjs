@@ -1,6 +1,7 @@
 import { randomBytes, createHash } from "node:crypto";
 import { handleRequest } from "../dispatch.mjs";
 import { CC_KEYS, SQD_KEYS } from "../records.mjs";
+import { applyAnswerPolicy, round2 } from "../scores.mjs";
 import { appsScript } from "../test/apps-script.mjs";
 
 /**
@@ -73,6 +74,31 @@ function differences(
   }
   if (!Object.is(expected, actual)) note();
   return found;
+}
+
+/**
+ * Apps Script's page of responses as the new Responses screen shows it. That
+ * screen now reads answers through the report's policy, names the program's id
+ * and leaves out a description no Other service has; Apps Script did none of
+ * those. The id is taken from our own row, there being none in theirs.
+ */
+export function asShownNow(theirs, ours, services) {
+  const idOf = new Map(ours.rows.map((r) => [r.referenceId, r.serviceId]));
+  const other = new Set(
+    services.filter((s) => s.category === "other").map((s) => s.service_id),
+  );
+  const rows = theirs.rows.map((r) => ({
+    ...r,
+    serviceId: idOf.get(r.referenceId),
+  }));
+  return {
+    ...theirs,
+    rows: applyAnswerPolicy(rows, services).map((r) => ({
+      ...r,
+      overall: round2(r.overall),
+      otherService: other.has(r.serviceId) ? r.otherService : "",
+    })),
+  };
 }
 
 export async function verifyImport({
@@ -230,6 +256,7 @@ export async function verifyImport({
         );
       }
 
+      const services = await ask("adminGetServices");
       // Every response, page by page, then the filters the screen offers.
       const responsePages = async (filters) => {
         const expected = [],
@@ -243,7 +270,13 @@ export async function verifyImport({
           const ours = await ask("adminGetResponses", {
             filters: { ...filters, offset, limit: 500 },
           });
-          expected.push({ ...theirs, rows: theirs.rows.map(alignAnswers) });
+          expected.push(
+            asShownNow(
+              { ...theirs, rows: theirs.rows.map(alignAnswers) },
+              ours,
+              services,
+            ),
+          );
           actual.push(ours);
           if (offset + 500 >= Math.max(theirs.total, ours.total)) break;
         }
